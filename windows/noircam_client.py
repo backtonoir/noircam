@@ -72,6 +72,7 @@ class _SocketReader:
 
 def iter_mjpeg(host: str, port: int, stop: threading.Event):
     """Yield raw JPEG bytes from the phone until `stop` is set or the link drops."""
+    # Direct socket: ignores any system proxy / VPN proxy settings on the PC.
     with socket.create_connection((host, port), timeout=CONNECT_TIMEOUT) as sock:
         sock.settimeout(CONNECT_TIMEOUT)
         sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
@@ -160,18 +161,21 @@ class StreamWorker(threading.Thread):
             try:
                 self.status = f"Menghubungkan ke {self.host}:{self.port}..."
                 count, window = 0, time.monotonic()
+                first = True
                 for jpeg in iter_mjpeg(self.host, self.port, self.stop_event):
+                    if first:
+                        self.status, first = "Terhubung", False
                     self._handle_frame(jpeg)
                     count += 1
                     now = time.monotonic()
                     if now - window >= 1.0:
                         self.fps, count, window = count, 0, now
                     self.status = "Terhubung"
-            except (OSError, ConnectionError, ValueError) as e:
+            except Exception as e:  # never let the thread die silently
                 if self.stop_event.is_set():
                     break
                 self.fps = 0
-                self.status = f"Terputus ({e}). Mencoba lagi..."
+                self.status = f"Gagal: {type(e).__name__}: {e}. Mencoba lagi..."
                 self.stop_event.wait(2)
         self._close_cam()
         self.status = "Tidak terhubung"
@@ -188,7 +192,11 @@ class StreamWorker(threading.Thread):
         self.frames_total += 1
         cam = self._ensure_cam()
         if cam is not None:
-            cam.send(np.asarray(frame))
+            try:
+                cam.send(np.ascontiguousarray(np.asarray(frame)))
+            except Exception as e:
+                self._close_cam()
+                self._vcam_error = f"Webcam virtual error: {e}"
 
     def stop(self):
         self.stop_event.set()
