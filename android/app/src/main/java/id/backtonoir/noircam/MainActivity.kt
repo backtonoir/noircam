@@ -1,215 +1,131 @@
 package id.backtonoir.noircam
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
-import android.content.res.Configuration
-import android.graphics.Bitmap
-import android.graphics.Matrix
+import android.os.Build
 import android.os.Bundle
-import android.os.SystemClock
-import android.util.Log
-import android.util.Size
-import android.view.Surface
-import android.view.WindowManager
+import android.os.Handler
+import android.os.Looper
+import android.provider.Settings
 import android.widget.Button
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
-import androidx.camera.core.CameraSelector
-import androidx.camera.core.ImageAnalysis
-import androidx.camera.core.ImageProxy
-import androidx.camera.core.Preview
-import androidx.camera.core.resolutionselector.ResolutionSelector
-import androidx.camera.core.resolutionselector.ResolutionStrategy
-import androidx.camera.lifecycle.ProcessCameraProvider
-import androidx.camera.view.PreviewView
 import androidx.core.content.ContextCompat
-import java.io.ByteArrayOutputStream
 import java.net.Inet4Address
 import java.net.NetworkInterface
-import java.util.concurrent.ExecutorService
-import java.util.concurrent.Executors
 
 class MainActivity : AppCompatActivity() {
 
-    private lateinit var previewView: PreviewView
     private lateinit var txtAddress: TextView
     private lateinit var txtStatus: TextView
-    private lateinit var btnQuality: Button
+    private lateinit var txtCaps: TextView
+    private lateinit var btnToggle: Button
 
-    private lateinit var server: MjpegServer
-    private lateinit var analysisExecutor: ExecutorService
-
-    private var cameraProvider: ProcessCameraProvider? = null
-    private var imageAnalysis: ImageAnalysis? = null
-    private var lensFacing = CameraSelector.LENS_FACING_BACK
-    private var hd = true
-
-    // FPS counter (written on the analyzer thread)
-    private var frameCount = 0
-    private var fpsWindowStart = SystemClock.elapsedRealtime()
-    @Volatile private var currentFps = 0
+    private val ui = Handler(Looper.getMainLooper())
+    private val refresh = object : Runnable {
+        override fun run() {
+            updateUi()
+            ui.postDelayed(this, 700)
+        }
+    }
 
     private val permissionLauncher =
-        registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-            if (granted) startCamera()
+        registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
+            if (result[Manifest.permission.CAMERA] == true) beginStreaming()
             else Toast.makeText(this, "Izin kamera dibutuhkan", Toast.LENGTH_LONG).show()
         }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
-        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
 
-        previewView = findViewById(R.id.preview)
         txtAddress = findViewById(R.id.txtAddress)
         txtStatus = findViewById(R.id.txtStatus)
-        btnQuality = findViewById(R.id.btnQuality)
+        txtCaps = findViewById(R.id.txtCaps)
+        btnToggle = findViewById(R.id.btnToggle)
 
-        findViewById<Button>(R.id.btnSwitch).setOnClickListener {
-            lensFacing = if (lensFacing == CameraSelector.LENS_FACING_BACK)
-                CameraSelector.LENS_FACING_FRONT else CameraSelector.LENS_FACING_BACK
-            bindCamera()
+        btnToggle.setOnClickListener {
+            if (StreamService.isRunning) StreamService.stop(this) else ensurePermissionsAndStart()
         }
-        btnQuality.setOnClickListener {
-            hd = !hd
-            btnQuality.text = if (hd) "720p" else "480p"
-            bindCamera()
+        findViewById<Button>(R.id.btnBattery).setOnClickListener {
+            // Lets the user exempt NoirCam from battery optimisation (some phones kill it otherwise).
+            try {
+                startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+            } catch (e: Exception) {
+                startActivity(Intent(Settings.ACTION_SETTINGS))
+            }
         }
 
-        analysisExecutor = Executors.newSingleThreadExecutor()
-        server = MjpegServer(PORT) { runOnUiThread { updateStatus() } }
-        server.start()
-
-        if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA)
-            == PackageManager.PERMISSION_GRANTED
-        ) startCamera() else permissionLauncher.launch(Manifest.permission.CAMERA)
+        ensurePermissionsAndStart()
     }
 
     override fun onResume() {
         super.onResume()
-        showAddress()
-        updateStatus()
+        ui.post(refresh)
     }
 
-    override fun onDestroy() {
-        server.stop()
-        analysisExecutor.shutdown()
-        super.onDestroy()
+    override fun onPause() {
+        ui.removeCallbacks(refresh)
+        super.onPause()
     }
 
-    override fun onConfigurationChanged(newConfig: Configuration) {
-        super.onConfigurationChanged(newConfig)
-        // Keep the streamed image upright when the phone is rotated.
-        previewView.post {
-            imageAnalysis?.targetRotation = previewView.display?.rotation ?: Surface.ROTATION_0
+    private fun ensurePermissionsAndStart() {
+        val needed = mutableListOf<String>()
+        if (!granted(Manifest.permission.CAMERA)) needed += Manifest.permission.CAMERA
+        if (Build.VERSION.SDK_INT >= 33 && !granted(Manifest.permission.POST_NOTIFICATIONS)) {
+            needed += Manifest.permission.POST_NOTIFICATIONS
         }
+        if (needed.isEmpty()) beginStreaming() else permissionLauncher.launch(needed.toTypedArray())
     }
 
-    private fun startCamera() {
-        val future = ProcessCameraProvider.getInstance(this)
-        future.addListener({
-            cameraProvider = future.get()
-            bindCamera()
-        }, ContextCompat.getMainExecutor(this))
-    }
+    private fun granted(p: String) =
+        ContextCompat.checkSelfPermission(this, p) == PackageManager.PERMISSION_GRANTED
 
-    private fun bindCamera() {
-        val provider = cameraProvider ?: return
-
-        val targetSize = if (hd) Size(1280, 720) else Size(640, 480)
-        val resolution = ResolutionSelector.Builder()
-            .setResolutionStrategy(
-                ResolutionStrategy(
-                    targetSize,
-                    ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER
-                )
-            )
-            .build()
-
-        val preview = Preview.Builder().build().also {
-            it.setSurfaceProvider(previewView.surfaceProvider)
-        }
-
-        val analysis = ImageAnalysis.Builder()
-            .setResolutionSelector(resolution)
-            .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
-            .setOutputImageFormat(ImageAnalysis.OUTPUT_IMAGE_FORMAT_RGBA_8888)
-            .setTargetRotation(previewView.display?.rotation ?: Surface.ROTATION_0)
-            .build()
-        analysis.setAnalyzer(analysisExecutor) { image -> processFrame(image) }
-        imageAnalysis = analysis
-
-        val selector = CameraSelector.Builder().requireLensFacing(lensFacing).build()
-        try {
-            provider.unbindAll()
-            provider.bindToLifecycle(this, selector, preview, analysis)
-        } catch (e: Exception) {
-            Log.e(TAG, "Bind failed", e)
-            Toast.makeText(this, "Kamera tidak tersedia", Toast.LENGTH_SHORT).show()
-        }
-    }
-
-    /** Runs on the analyzer thread: rotate, encode to JPEG, hand to the server. */
-    private fun processFrame(image: ImageProxy) {
-        try {
-            if (server.clientCount == 0) return // save battery when no PC is watching
-
-            val raw = image.toBitmap()
-            val rotation = image.imageInfo.rotationDegrees
-            val upright = if (rotation != 0) {
-                val m = Matrix().apply { postRotate(rotation.toFloat()) }
-                Bitmap.createBitmap(raw, 0, 0, raw.width, raw.height, m, true)
-                    .also { raw.recycle() }
-            } else raw
-
-            val bos = ByteArrayOutputStream(128 * 1024)
-            upright.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, bos)
-            upright.recycle()
-            server.pushFrame(bos.toByteArray())
-
-            frameCount++
-            val now = SystemClock.elapsedRealtime()
-            if (now - fpsWindowStart >= 1000) {
-                currentFps = frameCount
-                frameCount = 0
-                fpsWindowStart = now
-                runOnUiThread { updateStatus() }
+    private fun beginStreaming() {
+        // Must be started while the app is on screen; after that the screen may be turned off.
+        StreamService.start(this)
+        Thread {
+            val cams = Capabilities.cameras(this)
+            val text = if (cams.isEmpty()) "Kamera tidak terdeteksi"
+            else cams.joinToString("\n") { c ->
+                val name = when (c.facing) { "back" -> "Belakang"; "front" -> "Depan"; else -> "Eksternal" }
+                "$name: maks ${c.modes.first().width}x${c.modes.first().height} " +
+                    "${c.modes.maxOf { it.fps }}fps"
             }
-        } catch (e: Exception) {
-            Log.e(TAG, "Frame error", e)
-        } finally {
-            image.close()
-        }
+            runOnUiThread { txtCaps.text = text }
+        }.start()
     }
 
-    private fun showAddress() {
-        val ips = localIpv4Addresses()
-        txtAddress.text = if (ips.isEmpty()) "Tidak ada WiFi - pakai mode USB"
-        else ips.joinToString("\n") { "IP: $it   PORT: $PORT" }
+    private fun updateUi() {
+        txtAddress.text = addresses()
+        txtStatus.text = StreamService.statusText
+        btnToggle.text = if (StreamService.isRunning) "BERHENTI" else "MULAI"
     }
 
-    private fun updateStatus() {
-        val n = server.clientCount
-        txtStatus.text = if (n == 0) "Menunggu PC..."
-        else "PC terhubung: $n   |   $currentFps fps"
-    }
-
-    private fun localIpv4Addresses(): List<String> = try {
-        NetworkInterface.getNetworkInterfaces().toList()
-            .filter { it.isUp && !it.isLoopback }
-            .flatMap { it.inetAddresses.toList() }
-            .filterIsInstance<Inet4Address>()
-            .filter { it.isSiteLocalAddress }
-            .mapNotNull { it.hostAddress }
-    } catch (e: Exception) {
-        emptyList()
-    }
-
-    companion object {
-        private const val TAG = "NoirCam"
-        const val PORT = 4848
-        private const val JPEG_QUALITY = 70
+    /** Shows only addresses a PC can reach (WiFi, hotspot, USB tethering), labelled. */
+    private fun addresses(): String {
+        val rows = mutableListOf<Pair<Int, String>>()
+        try {
+            for (ni in NetworkInterface.getNetworkInterfaces().toList()) {
+                if (!ni.isUp || ni.isLoopback) continue
+                val n = ni.name.lowercase()
+                if (listOf("rmnet", "ccmni", "tun", "ppp", "dummy", "v4-", "ipsec", "clat")
+                        .any { n.startsWith(it) }) continue
+                val (rank, label) = when {
+                    n.startsWith("wlan") -> 0 to "WiFi"
+                    n.startsWith("ap") || n.startsWith("swlan") || n.contains("softap") -> 1 to "Hotspot"
+                    n.startsWith("rndis") || n.startsWith("usb") || n.startsWith("ncm") -> 2 to "USB tether"
+                    else -> 3 to n
+                }
+                ni.inetAddresses.toList().filterIsInstance<Inet4Address>()
+                    .filter { it.isSiteLocalAddress }
+                    .forEach { rows += rank to "$label: ${it.hostAddress}" }
+            }
+        } catch (e: Exception) { }
+        if (rows.isEmpty()) return "Tidak ada WiFi - pakai mode USB\nPort: ${StreamService.PORT}"
+        return rows.sortedBy { it.first }.joinToString("\n") { it.second } + "\nPort: ${StreamService.PORT}"
     }
 }

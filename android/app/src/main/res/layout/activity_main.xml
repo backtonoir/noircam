@@ -1,22 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
-<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="#000000">
+    android:background="#000000"
+    android:fillViewport="true">
 
-    <androidx.camera.view.PreviewView
-        android:id="@+id/preview"
-        android:layout_width="match_parent"
-        android:layout_height="match_parent" />
-
-    <!-- Top info panel -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_gravity="top"
-        android:background="#CC000000"
         android:orientation="vertical"
-        android:padding="16dp">
+        android:padding="24dp">
 
         <TextView
             android:layout_width="wrap_content"
@@ -25,60 +18,111 @@
             android:letterSpacing="0.3"
             android:text="NOIRCAM"
             android:textColor="#FFFFFF"
-            android:textSize="18sp"
+            android:textSize="22sp"
             android:textStyle="bold" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:fontFamily="monospace"
+            android:text="HP Android sebagai webcam"
+            android:textColor="#8A8A8A"
+            android:textSize="13sp" />
+
+        <View
+            android:layout_width="match_parent"
+            android:layout_height="1dp"
+            android:layout_marginTop="24dp"
+            android:layout_marginBottom="16dp"
+            android:background="#2A2A2A" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:fontFamily="monospace"
+            android:text="ALAMAT UNTUK PC"
+            android:textColor="#8A8A8A"
+            android:textSize="12sp" />
 
         <TextView
             android:id="@+id/txtAddress"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
+            android:layout_marginTop="6dp"
             android:fontFamily="monospace"
-            android:text="WiFi IP: -"
+            android:lineSpacingExtra="4dp"
+            android:text="-"
             android:textColor="#FFFFFF"
-            android:textSize="15sp" />
+            android:textSize="17sp" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="20dp"
+            android:fontFamily="monospace"
+            android:text="STATUS"
+            android:textColor="#8A8A8A"
+            android:textSize="12sp" />
 
         <TextView
             android:id="@+id/txtStatus"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
+            android:layout_marginTop="6dp"
             android:fontFamily="monospace"
-            android:text="Menunggu PC..."
-            android:textColor="#AAAAAA"
-            android:textSize="13sp" />
-    </LinearLayout>
+            android:text="-"
+            android:textColor="#FFFFFF"
+            android:textSize="14sp" />
 
-    <!-- Bottom controls -->
-    <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_gravity="bottom"
-        android:gravity="center"
-        android:orientation="horizontal"
-        android:padding="24dp">
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="20dp"
+            android:fontFamily="monospace"
+            android:text="KEMAMPUAN KAMERA"
+            android:textColor="#8A8A8A"
+            android:textSize="12sp" />
+
+        <TextView
+            android:id="@+id/txtCaps"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:fontFamily="monospace"
+            android:lineSpacingExtra="4dp"
+            android:text="-"
+            android:textColor="#FFFFFF"
+            android:textSize="14sp" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="24dp"
+            android:fontFamily="monospace"
+            android:lineSpacingExtra="3dp"
+            android:text="Layar HP boleh dimatikan. Preview tampil di aplikasi PC. Kualitas dipilih dari PC."
+            android:textColor="#8A8A8A"
+            android:textSize="12sp" />
 
         <Button
-            android:id="@+id/btnSwitch"
-            android:layout_width="wrap_content"
-            android:layout_height="48dp"
+            android:id="@+id/btnToggle"
+            android:layout_width="match_parent"
+            android:layout_height="52dp"
+            android:layout_marginTop="24dp"
             android:background="@drawable/btn_outline"
             android:fontFamily="monospace"
-            android:paddingStart="20dp"
-            android:paddingEnd="20dp"
-            android:text="GANTI KAMERA"
+            android:text="BERHENTI"
             android:textColor="#FFFFFF" />
 
         <Button
-            android:id="@+id/btnQuality"
-            android:layout_width="wrap_content"
-            android:layout_height="48dp"
-            android:layout_marginStart="12dp"
+            android:id="@+id/btnBattery"
+            android:layout_width="match_parent"
+            android:layout_height="52dp"
+            android:layout_marginTop="12dp"
             android:background="@drawable/btn_outline"
             android:fontFamily="monospace"
-            android:paddingStart="20dp"
-            android:paddingEnd="20dp"
-            android:text="720p"
+            android:text="IZINKAN JALAN DI LATAR"
             android:textColor="#FFFFFF" />
     </LinearLayout>
-</FrameLayout>
+</ScrollView>
